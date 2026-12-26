@@ -17,6 +17,8 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
+import java.io.IOException;
 import android.widget.TextView;
 import java.io.File;
 
@@ -25,7 +27,9 @@ public class MainActivity extends Activity {
   private static final int PICK = 1;
   private EditText path;
   private TextView info, out;
-  private Button play, options;
+  private Button play, options, env;
+  private Switch dxvk;
+  private boolean syncing;
   private String gameDir;  // folder yang berisi exe, atau null
   private String game;     // "rf3", "rf4" atau null
 
@@ -53,6 +57,11 @@ public class MainActivity extends Activity {
     button(root, "Pilih folder game", () -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK));
     info = new TextView(this);
     root.addView(info);
+    dxvk = new Switch(this);
+    dxvk.setText("Vulkan / DXVK (eksperimen, hanya RF3)");
+    dxvk.setOnCheckedChangeListener((v, on) -> { if (!syncing) setDxvk(on); });
+    root.addView(dxvk);
+    env = button(root, "Environment DXVK / Turnip", () -> { if (gameDir != null) EnvDialog.show(this, gameDir); });
     play = button(root, "Jalankan game", () -> open(true));
     options = button(root, "Pengaturan, cheat & save game", () -> open(false));
     button(root, "Lihat log", this::showLog);
@@ -118,7 +127,24 @@ public class MainActivity extends Activity {
       : "Terdeteksi: Rune Factory " + game.substring(2) + " Special  |  log: log_" + game + ".txt\n" + gameDir);
     play.setEnabled(game != null);
     options.setEnabled(game != null);
+    boolean rf3 = "rf3".equals(game);
+    syncing = true;
+    dxvk.setChecked(rf3 && new File(gameDir, "dxvk.txt").exists());
+    syncing = false;
+    dxvk.setEnabled(rf3);
+    env.setEnabled(rf3);
     getPreferences(MODE_PRIVATE).edit().putString("dir", dir).apply();
+  }
+
+  private void setDxvk(boolean on) {
+    if (gameDir == null) return;
+    File f = new File(gameDir, "dxvk.txt");
+    try {
+      if (on && !new File(gameDir, "dxvk/d3d11.dll").isFile()) out.setText("Taruh d3d11.dll dan dxgi.dll (DXVK x64) di folder dxvk di dalam folder game.");
+      else if (on) f.createNewFile();
+      if (!on) f.delete();
+    } catch (IOException e) { out.setText("Gagal menulis " + f + ": " + e.getMessage()); }
+    detect();
   }
 
   private void open(boolean autostart) {

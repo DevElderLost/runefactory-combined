@@ -30,8 +30,14 @@ java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 29 --lib "
 STRIP=$NDK/toolchains/llvm/prebuilt/$HOST/bin/llvm-strip$X
 for g in rf3 rf4; do "$STRIP" -o $B/lib/arm64-v8a/lib$g.so build/android/lib$g.so; done
 "$STRIP" -o $B/lib/arm64-v8a/libSDL2.so build/android/sdl2/libSDL2.so
+HOOKS=""
+for h in libhook_impl.so libmain_hook.so libfile_redirect_hook.so libgsl_alloc_hook.so; do
+  f=$(find build/android -name "$h" | head -1)
+  [ -n "$f" ] || { echo "Missing $h"; exit 1; }
+  "$STRIP" -o $B/lib/arm64-v8a/$h "$f"; HOOKS="$HOOKS lib/arm64-v8a/$h"
+done
 cp $B/base.apk $B/u.apk
-(cd $B && jar uf u.apk -C dex classes.dex lib/arm64-v8a/librf3.so lib/arm64-v8a/librf4.so lib/arm64-v8a/libSDL2.so)
+(cd $B && jar uf u.apk -C dex classes.dex lib/arm64-v8a/librf3.so lib/arm64-v8a/librf4.so lib/arm64-v8a/libSDL2.so $HOOKS)
 "$BT/zipalign$X" -f -p 4 $B/u.apk $B/a.apk
 # Kunci debug. Commit android/debug.keystore supaya APK baru bisa menimpa yang lama. Jangan dipakai untuk rilis.
 K=android/debug.keystore

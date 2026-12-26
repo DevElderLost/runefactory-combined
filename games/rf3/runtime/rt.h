@@ -15,7 +15,7 @@ struct Ctx {  // guest registers, same layout as in the translator
   u64 gpr[16]; u8 xmm[16][16]; u64 teb, hostSp, imageBase, codeBase, table, hostcall, trap, segBase, seg, stop, poll, hookOn;
 };
 enum { RAX, RCX, RDX, RBX, RSP_, RBP, RSI, RDI, R8, R9 };
-struct Config { std::string gameDir, saveDir; bool trace = false, count = false; };
+struct Config { std::string gameDir, saveDir; bool trace = false, count = false, dxvk = false; };
 extern Config cfg;
 void rlog(const char* fmt, ...);
 [[noreturn]] void fatal(const char* fmt, ...);

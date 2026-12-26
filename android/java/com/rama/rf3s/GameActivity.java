@@ -95,9 +95,45 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         save.mkdirs();
         set.bindings(this);
         Cheats.start(set);
+        String driver = installDriver(set.game());
+        nativeDriver(getApplicationInfo().nativeLibraryDir + "/", new File(getFilesDir(), "driver").getAbsolutePath() + "/", driver);
         nativeStart(set.game(), save.getPath(), getFilesDir().getPath(), new File(ext, "log_rf3.txt").getPath());
         ui.postDelayed(tick, 500);
     }
+    static native void nativeDriver(String hooks, String dir, String name);
+    /** Turnip: isi paket driver Winlator di folder "turnip" disalin ke folder privat. */
+  private String installDriver(String gameDir) {
+    try {
+      File src = new File(gameDir, "turnip");
+      File[] list = src.listFiles();
+      if (list == null) return "";
+      File dst = new File(getFilesDir(), "driver");
+      dst.mkdirs();
+      String name = "";
+      for (File f : list) {
+        if (!f.isFile()) continue;
+        File d = new File(dst, f.getName());
+        if (!d.exists() || d.length() != f.length() || d.lastModified() < f.lastModified()) {
+          try (java.io.InputStream in = new java.io.FileInputStream(f); java.io.OutputStream out = new java.io.FileOutputStream(d)) {
+            byte[] buf = new byte[1 << 16]; int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+          }
+        }
+        if (f.getName().endsWith(".so") && name.isEmpty()) name = f.getName();
+      }
+      File meta = new File(src, "meta.json");
+      if (meta.exists()) {  // "libraryName" says which file is the driver
+        try (java.io.InputStream in = new java.io.FileInputStream(meta)) {
+          byte[] b = new byte[(int) meta.length()]; int off = 0, n;
+          while (off < b.length && (n = in.read(b, off, b.length - off)) > 0) off += n;
+          java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"libraryName\"\\s*:\\s*\"([^\"]+)\"").matcher(new String(b));
+          if (m.find() && new File(dst, m.group(1)).exists()) name = m.group(1);
+        }
+      }
+      return name;
+    } catch (Exception e) { return ""; }
+  }
+
     /** The PC game takes names from the keyboard, so Android's own keyboard stands in for it */
     private boolean naming;  // Android may put its keyboard on the second display, so that one is left free meanwhile
     private void askName() {

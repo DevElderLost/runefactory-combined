@@ -271,6 +271,23 @@ void Recomp::translateModule(size_t mk, std::vector<u32>& code, std::vector<std:
       if ((y.i.mnemonic == ZYDIS_MNEMONIC_MOV || y.i.mnemonic == ZYDIS_MNEMONIC_MOVSXD) && q.type == ZYDIS_OPERAND_TYPE_MEMORY && q.mem.scale == 4 && q.mem.base != ZYDIS_REGISTER_NONE && q.size == 32 && q.mem.disp.value > 0x1000 && (u64)q.mem.disp.value < m.size) t = m.rva + (u32)q.mem.disp.value;
     }
     if (!t) {
+      // GCC/MinGW (DXVK): cmp eax,N; lea rdx,[rip+table]; movsxd rax,[rdx+rax*4]; add rax,rdx; jmp rax. Entries are relative to the table.
+      u32 gt = 0, gn = 0; bool gload = false;
+      for (u32 p = start; p < jmp && decode(&image[p], 15, y); p += y.i.length) {
+        auto& q = y.o[1];
+        if (y.i.mnemonic == ZYDIS_MNEMONIC_MOVSXD && q.type == ZYDIS_OPERAND_TYPE_MEMORY && q.mem.scale == 4 && q.mem.disp.value == 0) gload = true;
+        if (y.i.mnemonic == ZYDIS_MNEMONIC_LEA && q.type == ZYDIS_OPERAND_TYPE_MEMORY && q.mem.base == ZYDIS_REGISTER_RIP) gt = (u32)(p + y.i.length + q.mem.disp.value);
+        if (y.i.mnemonic == ZYDIS_MNEMONIC_CMP && q.type == ZYDIS_OPERAND_TYPE_IMMEDIATE && q.imm.value.u < 4096) gn = (u32)q.imm.value.u + 1;
+      }
+      if (gload && gt >= m.rva && gt < m.rva + m.size) {
+        u32 lo = jmp > 0x8000 ? jmp - 0x8000 : 0, hi = jmp + 0x8000, got = 0;
+        for (u32 k = 0; k < (gn ? gn : 1024) && gt + 4 * k + 4 <= m.rva + m.size; k++) {
+          u32 e = gt + (u32)rdv<u32>(image, gt + 4 * k);
+          if (e < lo || e >= hi || !decode(&image[e], 15, y)) { if (gn) continue; break; }
+          add(e); got++;
+        }
+        if (got) { st.tables++; return; }
+      }
       bool sus = false;
       for (u32 p = start; p < jmp && decode(&image[p], 15, y); p += y.i.length) sus = y.i.mnemonic == ZYDIS_MNEMONIC_ADD && p + y.i.length == jmp;
       if (sus) { st.missing["(switch without table?)"]++; missRva.push_back(jmp); }

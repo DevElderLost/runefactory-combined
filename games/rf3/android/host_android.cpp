@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <android/log.h>
 #include <android/native_window_jni.h>
+#include <adrenotools/driver.h>
+#include <dlfcn.h>
 #include <atomic>
 #include <condition_variable>
 #include "../runtime/second.h"
@@ -44,6 +46,43 @@ void glh_swap() {
     if (!g_paused) break; g_wc.wait(l, [] { return !g_paused || g_gen != g_drawn; });
   }
   last = logged = prev = os_nanos(); n = m = 0; longest = 0;
+}
+
+// ---- Vulkan (DXVK). Driver HP, atau Turnip dari folder "turnip" lewat libadrenotools.
+static std::string g_hookDir, g_driverDir, g_driverName;
+void* host_vulkan_proc(const char* name, u64 instance) {
+  static void* vk;
+  if (!vk && !g_driverName.empty()) {
+    vk = adrenotools_open_libvulkan(RTLD_NOW, ADRENOTOOLS_DRIVER_CUSTOM, nullptr, g_hookDir.c_str(), g_driverDir.c_str(), g_driverName.c_str(), nullptr, nullptr);
+    rlog("custom Vulkan driver %s: %s", g_driverName.c_str(), vk ? "loaded" : "FAILED, using the driver of the phone");
+  }
+  if (!vk && !(vk = dlopen("libvulkan.so", RTLD_NOW))) { rlog("libvulkan.so: %s", dlerror()); return nullptr; }
+  typedef void* (*Gipa)(u64, const char*);
+  Gipa gipa = (Gipa)dlsym(vk, "vkGetInstanceProcAddr");
+  if (!gipa) return nullptr;
+  void* f = gipa(instance, name);
+  return f ? f : dlsym(vk, name);
+}
+u64 host_wait_window() { std::unique_lock<std::mutex> l(g_wm); g_wc.wait(l, [] { return g_want != nullptr; }); return (u64)g_want; }
+u32 host_window_generation() { std::lock_guard<std::mutex> l(g_wm); return g_gen; }
+void host_present() {
+  static u64 last = os_nanos(); static int n = 0;
+  if (++g_frames == 1) rlog("first frame");
+  n++; u64 t = os_nanos(); if (t - last >= 1000000000) { g_fps = n * 1e9f / (float)(t - last); last = t; n = 0; }
+  std::unique_lock<std::mutex> l(g_wm); g_wc.wait(l, [] { return !g_paused; });
+}
+// env.txt di folder game: KEY=VALUE per baris. Turnip membacanya lewat getenv, DXVK lewat GetEnvironmentVariable.
+void win_env(const char*, const char*);
+static void loadEnv(const std::string& path) {
+  FILE* f = fopen(path.c_str(), "r"); if (!f) return;
+  char line[1024];
+  while (fgets(line, sizeof line, f)) {
+    std::string s = line; while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
+    size_t eq = s.find('='); if (s.empty() || s[0] == '#' || eq == std::string::npos || !eq) continue;
+    std::string k = s.substr(0, eq), v = s.substr(eq + 1);
+    setenv(k.c_str(), v.c_str(), 1); win_env(k.c_str(), v.c_str()); rlog("env: %s=%s", k.c_str(), v.c_str());
+  }
+  fclose(f);
 }
 
 // ---- sound
@@ -98,7 +137,9 @@ J(jintArray, nativePicture)(JNIEnv* e, jclass, jstring name) {
   if (r[4] <= r[2]) { r[2] = r[3] = 0; r[4] = w; r[5] = h; }
   jintArray a = e->NewIntArray((jsize)p.size() + 6); if (!a) return nullptr; e->SetIntArrayRegion(a, 0, 6, r); e->SetIntArrayRegion(a, 6, (jsize)p.size(), (const jint*)p.data()); return a;
 }
+J(void, nativeDriver)(JNIEnv* e, jclass, jstring hooks, jstring dir, jstring name) { g_hookDir = str(e, hooks); g_driverDir = str(e, dir); g_driverName = str(e, name); }
 J(void, nativeStart)(JNIEnv* e, jclass, jstring game, jstring save, jstring cache, jstring log) { g_bundles = str(e, game) + "/Rune Factory 3 Special_Data/StreamingAssets/aa/StandaloneWindows64";
   static bool once; if (once) return; once = true; cfg.gameDir = str(e, game); cfg.saveDir = str(e, save); g_cacheDir = str(e, cache); std::string lg = str(e, log), old = lg + ".old"; rename(lg.c_str(), old.c_str()); if (!freopen(lg.c_str(), "w", stderr)) __android_log_print(ANDROID_LOG_WARN, "rf3s", "no log file"); setenv("STAMP", "1", 1); { std::string q = lg.substr(0, lg.rfind('/')) + "/second.txt"; if (!access(q.c_str(), F_OK)) setenv("SECLOG", q.c_str(), 1); }  /* test aid: the second screen's state, when that file exists */ g_listFile = lg.substr(0, lg.rfind('/')) + "/list"; g_quiet = !access((lg.substr(0, lg.rfind('/')) + "/quiet").c_str(), F_OK);
+  cfg.dxvk = !access((cfg.gameDir + "/dxvk.txt").c_str(), F_OK); rlog(cfg.dxvk ? "renderer: DXVK (experimental)" : "renderer: OpenGL ES"); if (cfg.dxvk) { win_env("DXVK_LOG_LEVEL", "info"); loadEnv(cfg.gameDir + "/env.txt"); }
   pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 16 << 20); pthread_t t; pthread_create(&t, &a, [](void*) -> void* { os_start(); rlog("memory order level %d", host_tso()); if (!guest_start(cfg.gameDir)) fatal("the game files cannot be read"); os_exit(guest_main()); return nullptr; }, nullptr); pthread_setname_np(t, "game"); pthread_attr_destroy(&a);
 }

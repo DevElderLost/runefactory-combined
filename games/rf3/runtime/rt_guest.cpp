@@ -46,7 +46,7 @@ static void startMod(GMod& g) {
 }
 static u64 load(const std::u16string& w) {
   std::lock_guard<std::recursive_mutex> l(g_lm); std::string n = base(to8(w)); for (auto& g : g_mods) if (g.m->name == n) { startMod(g); os_err(0); return g.base; } if (n.find("steam_api") == 0) return sysMod(n); if (w.find(u"G:\\") == 0 || w.find(u"G:/") == 0) { os_err(126); return 0; }
-  if (n.rfind("api-ms-win-appmodel", 0) == 0 || n.rfind("xinput9", 0) == 0 || n == "d3d12.dll" || n == "vulkan-1.dll" || n == "openvr_api.dll") { os_err(126); return 0; } os_err(0); return sysMod(n);
+  if (cfg.dxvk && n == "vulkan-1.dll") { os_err(0); return sysMod(n); } if (n.rfind("api-ms-win-appmodel", 0) == 0 || n.rfind("xinput9", 0) == 0 || n == "d3d12.dll" || n == "vulkan-1.dll" || n == "openvr_api.dll") { os_err(126); return 0; } os_err(0); return sysMod(n);
 }
 static u64 modOf(const std::u16string& w) { std::lock_guard<std::recursive_mutex> l(g_lm); std::string n = base(to8(w)); for (auto& g : g_mods) if (g.m->name == n && g.state) return g.base; for (auto& s : g_sys) if (s == n) return sysMod(n); for (const char* k : {"kernel32.dll", "ntdll.dll", "user32.dll", "kernelbase.dll"}) if (n == k) return sysMod(n); os_err(126); return 0; }
 static u32 modName(u64 m, wc* o, u32 n) { std::u16string p = EXE_PATH; if (m) { std::lock_guard<std::recursive_mutex> l(g_lm); for (auto& g : g_mods) if (g.base == m) p = g.path; if (isSys(m)) p = u"C:\\Windows\\System32\\" + to16(g_sys[(m - FAKE) >> 16]); } if (n <= p.size()) { memcpy(o, p.data(), n * 2); o[n - 1] = 0; os_err(E_SMALL); return n; } memcpy(o, p.c_str(), p.size() * 2 + 2); return (u32)p.size(); }
@@ -63,9 +63,10 @@ static void reg_mods() {
 void reg_seh(); void reg_crt(); void reg_user(); void reg_audio(); void reg_d3d(); void reg_drive(); extern std::function<void(u32)> thread_hook;
 bool guest_start(const std::string& dir) {
   std::string plug = dir + "/Rune Factory 3 Special_Data/Plugins/x86_64/", err; std::vector<std::string> f{dir + "/UnityPlayer.dll", dir + "/GameAssembly.dll", dir + "/baselib.dll", plug + "cri_ware_unity.dll", plug + "SanDLL.dll", plug + "Live2DCubismCore.dll", plug + "lib_burst_generated.dll"};
+  if (cfg.dxvk) { f.push_back(dir + "/dxvk/d3d11.dll"); f.push_back(dir + "/dxvk/dxgi.dll"); }
   u64 t0 = os_nanos(); if (!g_rec.load(f, err)) { rlog("%s", err.c_str()); return false; } extern int host_tso(); g_rec.tsoLevel = host_tso(); g_rec.fast = !getenv("NOFAST"); extern bool host_poll(); g_rec.poll = host_poll();
   extern void cheat_hooks(Recomp&); extern void cheat_module(const std::string&, u64); cheat_hooks(g_rec); for (auto& m : g_rec.mods) cheat_module(m.name, B + m.rva);
-  extern bool host_cache(u64 key, u8*& code, u32* table); extern void host_cache_save(u64 key, const std::vector<u32>& code, const u32* table, size_t used); static const u64 VERSION = 5;  // raise when the translator or the thunk layout changes
+  extern bool host_cache(u64 key, u8*& code, u32* table); extern void host_cache_save(u64 key, const std::vector<u32>& code, const u32* table, size_t used); static const u64 VERSION = 6;  // raise when the translator or the thunk layout changes
   u64 key = 0xcbf29ce484222325ull ^ VERSION ^ (u64)g_rec.tsoLevel << 8; for (size_t i = 0; i + 8 <= g_rec.image.size(); i += 8) { key = (key ^ *(u64*)&g_rec.image[i]) * 0x100000001b3ull; key ^= key >> 29; }
   u8* im = (u8*)host_image(B, Recomp::SPAN); memcpy(im, g_rec.image.data(), std::min<size_t>(g_rec.image.size(), Recomp::THUNKS)); g_table = (u32*)host_table((size_t)Recomp::SPAN * 4);
   if (host_cache(key, g_code, g_table)) rlog("translated code from an earlier start, ready in %.1f s", (os_nanos() - t0) / 1e9);
@@ -75,13 +76,14 @@ bool guest_start(const std::string& dir) {
   }
   { int h = os_open((dir + "/Rune Factory 3 Special.exe").c_str(), true, false, false, false, false); if (h >= 0) { os_pread(h, (void*)EXE, 4096, 0); os_close(h); } }
   g_rec.image = {}; g_rec.code = {}; g_peb = (u8*)os_vm(nullptr, 65536, true, 4); *(u64*)(g_peb + 0x10) = EXE; *(u64*)(g_peb + 0x20) = (u64)g_peb + 0x1000;
-  extern u64* (*tls_place)(); tls_place = [] { return (u64*)(gself()->teb + 0x1480); }; thunk_reserve((u32)g_rec.imports.size()); reg_sync(); reg_file(); reg_misc(); reg_user(); reg_audio(); reg_d3d(); reg_drive(); reg_seh(); reg_crt(); reg_mods();
+  extern u64* (*tls_place)(); tls_place = [] { return (u64*)(gself()->teb + 0x1480); }; thunk_reserve((u32)g_rec.imports.size()); reg_sync(); reg_file(); reg_misc(); reg_user(); reg_audio(); reg_d3d(); if (cfg.dxvk) { extern void reg_vulkan(); reg_vulkan(); } reg_drive(); reg_seh(); reg_crt(); reg_mods();
   int miss = 0; for (size_t i = 0; i < g_rec.imports.size(); i++) {  // thunk cells are numbered like the imports, so these come first
     auto& m = g_rec.imports[i]; auto it = shims().find(m.name[0] == '#' ? m.dll + "!" + m.name : m.name); if (it == shims().end()) { std::string n = m.dll + "!" + m.name; rlog("not written: %s", n.c_str()); miss++; thunk_set((u32)i, n, [n](Ctx*) { fatal("missing function %s", n.c_str()); }); } else thunk_set((u32)i, m.name, it->second);
   }
   rlog("%zu imports, %d not written", g_rec.imports.size(), miss); g_retAddr = thunk_new("return address", [](Ctx*) { fatal("ran into a return address"); });
   for (auto& m : g_rec.mods) { bool top = m.path.find("Plugins") == m.path.npos; GMod g{&m, B + m.rva, (top ? u"G:\\game\\" : u"G:\\game\\Rune Factory 3 Special_Data\\Plugins\\x86_64\\") + to16(m.path.substr(m.path.find_last_of('/') + 1))}; if (m.tls) { g.tls = (int)g_ntls++; *(u32*)((const u64*)(B + m.tls))[2] = (u32)g.tls; } g_mods.push_back(g); }
   for (auto& g : g_mods) if (g.m->name == "gameassembly.dll") g.deps = {"baselib.dll"};
+  if (cfg.dxvk) for (auto& g : g_mods) { if (g.m->name == "d3d11.dll") g.deps = {"dxgi.dll"}; if (g.m->name == "unityplayer.dll") g.deps = {"dxgi.dll", "d3d11.dll"}; }
   thread_hook = [](u32 why) { std::vector<GMod*> o; { std::lock_guard<std::recursive_mutex> l(g_lm); o = g_order; } if (why == 3) std::reverse(o.begin(), o.end()); for (auto* g : o) notify(*g, why); };
   return true;
 }

@@ -17,7 +17,12 @@ Save dari aplikasi lama tidak pindah otomatis (nama paket berbeda): ekspor zip d
 - `games/rf3`, `games/rf4`: penerjemah dan runtime masing-masing (`librf3.so`, `librf4.so`, proses terpisah)
 - `android/`: layar utama dan bagian Java kedua game
 
-## Belum ada: Vulkan / Turnip / DXVK
-Kedua game masih memakai renderer OpenGL ES aslinya. Turnip adalah driver Vulkan, jadi tidak berpengaruh pada OpenGL ES.
-Untuk DXVK, runtime tiap game harus bisa memuat `d3d11.dll`/`dxgi.dll`, menyediakan fungsi Windows yang dibutuhkan DXVK,
-dan memiliki jembatan Vulkan seperti `runtime/rt_vulkan.cpp` di komodo-project.
+## Vulkan / DXVK / Turnip (eksperimen, hanya RF3)
+Belum pernah dites di perangkat. RF4 tetap OpenGL ES.
+
+1. Taruh `d3d11.dll` dan `dxgi.dll` DXVK x64 di `<folder RF3>/dxvk/`.
+2. Opsional: isi paket driver Turnip (`meta.json` dan `.so`) di `<folder RF3>/turnip/`.
+3. Nyalakan sakelar "Vulkan / DXVK", jalankan, lalu cek "Lihat log".
+
+Baris `not written: ...` di log adalah fungsi Windows yang belum ada di runtime.
+Gambar quick bar di layar kedua diambil dari renderer OpenGL ES, jadi bisa kosong di mode DXVK.
