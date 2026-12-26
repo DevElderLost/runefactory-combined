@@ -148,7 +148,8 @@ void reg_misc() {
   static auto when = [](const Sys* s) { Sys t; if (s) t = *s; else ft2sys(os_filetime() - (i64)os_bias() * 600000000ll, &t); return t; };
   DEF("GetDateFormatW", [](u32, u32, const Sys* s, const wc* f, wc* o, i32 c) { return put16(fmtTime(when(s), f ? f : u"M/d/yyyy"), o, c); }); DEF("GetDateFormatEx", [](const wc*, u32, const Sys* s, const wc* f, wc* o, i32 c, const wc*) { return put16(fmtTime(when(s), f ? f : u"M/d/yyyy"), o, c); }); DEF("GetTimeFormatW", [](u32, u32, const Sys* s, const wc* f, wc* o, i32 c) { return put16(fmtTime(when(s), f ? f : u"h:mm:ss tt"), o, c); }); DEF("GetTimeFormatEx", [](const wc*, u32, const Sys* s, const wc* f, wc* o, i32 c) { return put16(fmtTime(when(s), f ? f : u"h:mm:ss tt"), o, c); });
 
-  static std::u16string cmd = u"\"" + std::u16string(EXE_PATH) + u"\" -screen-fullscreen 0 -screen-width 1920 -screen-height 1080"; static std::string cmdA = to8(cmd);
+  extern int g_dispW, g_dispH;
+  static std::u16string cmd = u"\"" + std::u16string(EXE_PATH) + u"\" -screen-fullscreen 0 -screen-width " + to16(std::to_string(g_dispW).c_str()) + u" -screen-height " + to16(std::to_string(g_dispH).c_str()); static std::string cmdA = to8(cmd);
   DEF("GetCommandLineW", []() -> const wc* { return cmd.c_str(); }); DEF("GetCommandLineA", []() -> const char* { return cmdA.c_str(); });
   DEF("CommandLineToArgvW", [](const wc*, i32* n) -> void* { size_t z = wlen(EXE_PATH) * 2 + 2; u8* p = (u8*)halloc(8, 16 + z); *(u64*)p = (u64)(p + 16); memcpy(p + 16, EXE_PATH, z); *n = 1; return p; });
   DEF("GetStartupInfoW", [](u8* p) { memset(p, 0, 104); p[0] = 104; }); DEF("GetStartupInfoA", [](u8* p) { memset(p, 0, 104); p[0] = 104; });

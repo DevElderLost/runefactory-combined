@@ -67,6 +67,11 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
         super.onCreate(b);
         if (mLayout == null) return;  // SDL could not load its libraries and shows its own message
         current = this;
+        if (new File(set.game(), "res960.txt").exists()) {  // tinggi 544, bentuk tetap mengikuti layar
+            android.graphics.Point real = new android.graphics.Point();
+            getWindowManager().getDefaultDisplay().getRealSize(real);
+            mSurface.getHolder().setFixedSize((544 * Math.max(real.x, real.y) / Math.min(real.x, real.y)) & ~1, 544);
+        }
         pad = new TouchPad(this, this);
         pad.setNintendo(set.layout().equals("nintendo"));
         pad.setAlpha(set.opacity() / 100f);

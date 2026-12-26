@@ -138,6 +138,8 @@ J(jintArray, nativePicture)(JNIEnv* e, jclass, jstring name) {
   jintArray a = e->NewIntArray((jsize)p.size() + 6); if (!a) return nullptr; e->SetIntArrayRegion(a, 0, 6, r); e->SetIntArrayRegion(a, 6, (jsize)p.size(), (const jint*)p.data()); return a;
 }
 J(void, nativeDriver)(JNIEnv* e, jclass, jstring hooks, jstring dir, jstring name) { g_hookDir = str(e, hooks); g_driverDir = str(e, dir); g_driverName = str(e, name); }
+extern int g_dispW, g_dispH;
+J(void, nativeScreen)(JNIEnv*, jclass, jint w, jint h) { g_dispW = w; g_dispH = h; }
 J(void, nativeStart)(JNIEnv* e, jclass, jstring game, jstring save, jstring cache, jstring log) { g_bundles = str(e, game) + "/Rune Factory 3 Special_Data/StreamingAssets/aa/StandaloneWindows64";
   static bool once; if (once) return; once = true; cfg.gameDir = str(e, game); cfg.saveDir = str(e, save); g_cacheDir = str(e, cache); std::string lg = str(e, log), old = lg + ".old"; rename(lg.c_str(), old.c_str()); if (!freopen(lg.c_str(), "w", stderr)) __android_log_print(ANDROID_LOG_WARN, "rf3s", "no log file"); setenv("STAMP", "1", 1); { std::string q = lg.substr(0, lg.rfind('/')) + "/second.txt"; if (!access(q.c_str(), F_OK)) setenv("SECLOG", q.c_str(), 1); }  /* test aid: the second screen's state, when that file exists */ g_listFile = lg.substr(0, lg.rfind('/')) + "/list"; g_quiet = !access((lg.substr(0, lg.rfind('/')) + "/quiet").c_str(), F_OK);
   cfg.dxvk = !access((cfg.gameDir + "/dxvk.txt").c_str(), F_OK); rlog(cfg.dxvk ? "renderer: DXVK (experimental)" : "renderer: OpenGL ES"); if (cfg.dxvk) { win_env("DXVK_LOG_LEVEL", "info"); loadEnv(cfg.gameDir + "/env.txt"); }

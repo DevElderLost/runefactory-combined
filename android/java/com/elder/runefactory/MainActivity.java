@@ -28,7 +28,7 @@ public class MainActivity extends Activity {
   private EditText path;
   private TextView info, out;
   private Button play, options, env;
-  private Switch dxvk;
+  private Switch dxvk, low, wide;
   private boolean syncing;
   private String gameDir;  // folder yang berisi exe, atau null
   private String game;     // "rf3", "rf4" atau null
@@ -62,6 +62,8 @@ public class MainActivity extends Activity {
     dxvk.setOnCheckedChangeListener((v, on) -> { if (!syncing) setDxvk(on); });
     root.addView(dxvk);
     env = button(root, "Environment DXVK / Turnip", () -> { if (gameDir != null) EnvDialog.show(this, gameDir); });
+    low = flag(root, "Resolusi render rendah 544p (mati = default)", "res960.txt");
+    wide = flag(root, "Layar penuh / wide (mati = 16:9, hanya RF3)", "wide.txt");
     play = button(root, "Jalankan game", () -> open(true));
     options = button(root, "Pengaturan, cheat & save game", () -> open(false));
     button(root, "Lihat log", this::showLog);
@@ -133,7 +135,29 @@ public class MainActivity extends Activity {
     syncing = false;
     dxvk.setEnabled(rf3);
     env.setEnabled(rf3);
+    syncing = true;
+    low.setChecked(game != null && new File(gameDir, "res960.txt").exists());
+    wide.setChecked(rf3 && new File(gameDir, "wide.txt").exists());
+    syncing = false;
+    low.setEnabled(game != null);
+    wide.setEnabled(rf3);
     getPreferences(MODE_PRIVATE).edit().putString("dir", dir).apply();
+  }
+
+  /** Sakelar yang disimpan sebagai file di folder game, seperti gles.txt di komodo. */
+  private Switch flag(LinearLayout root, String text, String name) {
+    Switch s = new Switch(this);
+    s.setText(text);
+    s.setOnCheckedChangeListener((v, on) -> {
+      if (syncing || gameDir == null) return;
+      File f = new File(gameDir, name);
+      try {
+        if (on) f.createNewFile(); else f.delete();
+      } catch (IOException e) { out.setText("Gagal menulis " + f + ": " + e.getMessage()); }
+      detect();
+    });
+    root.addView(s);
+    return s;
   }
 
   private void setDxvk(boolean on) {

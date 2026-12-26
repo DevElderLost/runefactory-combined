@@ -33,6 +33,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     static { System.loadLibrary("rf3"); }
     static native void nativeStart(String game, String save, String cache, String log);
     static native void nativeWindow(android.view.Surface s);
+    static native void nativeScreen(int width, int height);
     static native void nativePad(int which, int buttons, int lx, int ly, int rx, int ry, int lt, int rt);
     static native void nativePause(boolean paused);
     static native void nativeLayout(int style);
@@ -70,7 +71,23 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0xff000000);
-        screen = new SurfaceView(this);
+        // Ukuran layar: res960.txt = tinggi 544, wide.txt = bentuk layar HP, tanpa keduanya = 1920x1080.
+        boolean low = new File(set.game(), "res960.txt").exists(), wide = new File(set.game(), "wide.txt").exists(), dxvk = new File(set.game(), "dxvk.txt").exists();
+        android.graphics.Point real = new android.graphics.Point();
+        getWindowManager().getDefaultDisplay().getRealSize(real);
+        final int gh = low ? 544 : 1080;
+        final int gw = wide ? (gh * Math.max(real.x, real.y) / Math.min(real.x, real.y)) & ~1 : low ? 960 : 1920;
+        final boolean boxed = !wide && (low || dxvk);  // jaga rasio agar gambar tidak melar
+        nativeScreen(gw, gh);
+        screen = new SurfaceView(this) {
+            @Override protected void onMeasure(int ws, int hs) {
+                if (!boxed) { super.onMeasure(ws, hs); return; }
+                int w = MeasureSpec.getSize(ws), h = MeasureSpec.getSize(hs);
+                if (w * gh > h * gw) w = h * gw / gh; else h = w * gh / gw;
+                setMeasuredDimension(w, h);
+            }
+        };
+        if (low || wide || dxvk) screen.getHolder().setFixedSize(gw, gh);
         screen.setFocusable(true); screen.setFocusableInTouchMode(true); screen.setDefaultFocusHighlightEnabled(false);
         screen.getHolder().addCallback(this);
         root.addView(screen, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));

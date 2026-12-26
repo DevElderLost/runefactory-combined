@@ -26,3 +26,8 @@ Belum pernah dites di perangkat. RF4 tetap OpenGL ES.
 
 Baris `not written: ...` di log adalah fungsi Windows yang belum ada di runtime.
 Gambar quick bar di layar kedua diambil dari renderer OpenGL ES, jadi bisa kosong di mode DXVK.
+
+## Ukuran layar
+- 544p: RF3 960x544 (atau selebar layar bila wide), RF4 mengikuti bentuk layar.
+- Wide (RF3, eksperimen): game diberi layar sebentuk layar HP. Posisi UI dan gambar quick bar di layar kedua bisa bergeser.
+- Berlaku saat game dijalankan berikutnya.

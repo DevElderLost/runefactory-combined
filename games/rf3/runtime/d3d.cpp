@@ -338,6 +338,7 @@ static void buildContext() {
   M(K_CTX, 57, [](u64, u64 d, u32 ds, u64 s, u32 ss, u32) { Tex *a = O<Tex>(d), *b = O<Tex>(s); post([=] { resolveTex(a, ds, b, ss); }); });
   M(K_CTX, 110, [](u64) { post([] { G = GState{}; }); }); M(K_CTX, 111, [](u64) { q_flush(); }); M(K_CTX, 112, [](u64) -> u32 { return 0; }); M(K_CTX, 113, [](u64) -> u32 { return 0; });
 }
+extern int g_dispW, g_dispH;
 static void buildDxgi() {
   for (int i : {7, 12}) M(K_FACTORY, i, [](u64, u32 n, u64* o) -> u32 { if (n) { *o = 0; return DXGI_NOTFOUND; } share(o, g_ada); return 0; });
   M(K_FACTORY, 8, [](u64, u64, u32) -> u32 { return 0; }); M(K_FACTORY, 9, [](u64, u64* w) -> u32 { *w = (u64)g_wnd; return 0; }); M(K_FACTORY, 13, [](u64) -> u32 { return 1; }); M(K_FACTORY, 14, [](u64) -> u32 { return 0; });
@@ -345,8 +346,8 @@ static void buildDxgi() {
   M(K_FACTORY, 15, [](u64, u64, u64 w, u32* d, u64, u64, u64* o) -> u32 { return makeSwap(d[0], d[1], d[2], w, o); });         // DXGI_SWAP_CHAIN_DESC1
   M(K_ADAPTER, 7, [](u64, u32 i, u64* o) -> u32 { if (i) { *o = 0; return DXGI_NOTFOUND; } share(o, g_out); return 0; });
   M(K_ADAPTER, 8, [](u64, u8* d) -> u32 { adapterDesc(d, false); return 0; }); M(K_ADAPTER, 10, [](u64, u8* d) -> u32 { adapterDesc(d, true); return 0; }); M(K_ADAPTER, 9, [](u64, u64, u64* v) -> u32 { if (v) *v = 1ull << 48; return 0; });
-  M(K_OUTPUT, 7, [](u64, u8* d) -> u32 { memset(d, 0, 96); const char* n = "\\\\.\\DISPLAY1"; for (int i = 0; n[i]; i++) ((u16*)d)[i] = n[i]; int* r = (int*)(d + 64); r[2] = 1920; r[3] = 1080; r[4] = 1; r[5] = 1; return 0; });
-  M(K_OUTPUT, 8, [](u64, u32 f, u32, u32* n, u32* d) -> u32 { static const u32 R[3][2] = {{1280, 720}, {1600, 900}, {1920, 1080}}; if (d) for (u32 i = 0; i < *n && i < 3; i++) { u32 v[7] = {R[i][0], R[i][1], 60, 1, f, 1, 0}; memcpy(d + i * 7, v, 28); } *n = 3; return 0; });
+  M(K_OUTPUT, 7, [](u64, u8* d) -> u32 { memset(d, 0, 96); const char* n = "\\\\.\\DISPLAY1"; for (int i = 0; n[i]; i++) ((u16*)d)[i] = n[i]; int* r = (int*)(d + 64); r[2] = g_dispW; r[3] = g_dispH; r[4] = 1; r[5] = 1; return 0; });
+  M(K_OUTPUT, 8, [](u64, u32 f, u32, u32* n, u32* d) -> u32 { const u32 R[3][2] = {{1280, 720}, {1600, 900}, {(u32)g_dispW, (u32)g_dispH}}; if (d) for (u32 i = 0; i < *n && i < 3; i++) { u32 v[7] = {R[i][0], R[i][1], 60, 1, f, 1, 0}; memcpy(d + i * 7, v, 28); } *n = 3; return 0; });
   M(K_OUTPUT, 9, [](u64, u32* a, u32* b, u64) -> u32 { memcpy(b, a, 28); if (!b[2]) { b[2] = 60; b[3] = 1; } return 0; });
   M(K_OUTPUT, 10, [](u64) -> u32 { std::this_thread::sleep_for(std::chrono::milliseconds(8)); return 0; });
   M(K_DXDEV, 7, [](u64, u64* o) -> u32 { share(o, g_ada); return 0; }); M(K_DXDEV, 10, [](u64, int) -> u32 { return 0; }); M(K_DXDEV, 12, [](u64, u32) -> u32 { return 0; }); M(K_DXDEV, 13, [](u64, u32* n) -> u32 { *n = 2; return 0; });
