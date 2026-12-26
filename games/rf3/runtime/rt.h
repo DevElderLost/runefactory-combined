@@ -18,6 +18,7 @@ enum { RAX, RCX, RDX, RBX, RSP_, RBP, RSI, RDI, R8, R9 };
 struct Config { std::string gameDir, saveDir; bool trace = false, count = false, dxvk = false; };
 extern Config cfg;
 void rlog(const char* fmt, ...);
+bool rlog_copy(const std::string& path);  // every later line is also written to this file
 [[noreturn]] void fatal(const char* fmt, ...);
 typedef std::function<void(Ctx*)> Shim;
 std::unordered_map<std::string, Shim>& shims();

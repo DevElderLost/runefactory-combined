@@ -1,6 +1,8 @@
 // Windows exceptions over guest memory: table driven unwinding, dispatch to the handlers inside the game's DLLs, and continuing at a catch block.
 #include "guest.h"
 #include <algorithm>
+#include <mutex>
+#include <vector>
 struct Fn { u32 b, e, u; };
 struct Rec { u32 code, flags; Rec* next; u64 addr; u32 n, pad; u64 info[15]; };
 struct Disp { u64 pc, base; const Fn* fn; u64 est, target; Context* cx; u64 handler; void* data; void* hist; u32 scope, fill; };
@@ -84,6 +86,7 @@ static void capture(Context* c) {  // the guest code that made the running host 
   go(c);
 }
 static u64 raised = 0;
+static std::vector<u64> g_veh; static std::mutex g_vehm;
 static std::string describe(Rec* r) {
   char b[300]; snprintf(b, sizeof b, "%08x at guest %llx", r->code, (unsigned long long)(r->addr - Recomp::BASE)); std::string s = b;
   if (r->code == 0xE06D7363 && r->n >= 4 && r->info[2]) { u64 ib = r->info[3]; const i32* ti = (const i32*)r->info[2]; const i32* ca = (const i32*)(ib + (u32)ti[3]); if (ca[0] > 0) { const i32* ct = (const i32*)(ib + (u32)ca[1]); s += " "; s += (const char*)(ib + (u32)ct[1] + 16); } } return s;
@@ -92,6 +95,8 @@ void seh_raise(u32 code, u32 flags, u32 n, const u64* a) {
   Context cx; capture(&cx); Rec r{}; r.code = code; r.flags = flags & EF_NONCONT; r.addr = cx.rip; r.n = a ? std::min(n, 15u) : 0; for (u32 i = 0; i < r.n; i++) r.info[i] = a[i];
   if (code == 0x406D1388) return;  // names a thread for a debugger
   if (raised++ < 20 || cfg.trace) rlog("exception %s", describe(&r).c_str());
+  std::vector<u64> veh; { std::lock_guard<std::mutex> l(g_vehm); veh = g_veh; }
+  for (u64 f : veh) { struct { Rec* r; Context* c; } ep{&r, &cx}; if ((i32)guest_call(f, {(u64)&ep}) == -1) go(&cx); }
   Context c = cx; Disp d{}; u64 h; d.cx = &c;
   for (int i = 0; i < 100000; i++) {
     if (!step(1, &c, &d, h)) break; if (!h) continue;
@@ -113,6 +118,11 @@ int seh_trace(u64* out, int max, bool here) {
   Context c; capture(&c); Disp d{}; u64 h; int n = 0; if (here && max) out[n++] = c.rip; while (n < max && step(0, &c, &d, h)) if (d.pc != g_retAddr) out[n++] = c.rip; return n;
 }
 void reg_seh() {
+  DEF("AddVectoredExceptionHandler", [](u32 first, u64 f) -> u64 { std::lock_guard<std::mutex> l(g_vehm); g_veh.insert(first ? g_veh.begin() : g_veh.end(), f); return f; });
+  DEF("RemoveVectoredExceptionHandler", [](u64 f) -> u32 { std::lock_guard<std::mutex> l(g_vehm); auto it = std::find(g_veh.begin(), g_veh.end(), f); if (it == g_veh.end()) return 0; g_veh.erase(it); return 1; });
+  // jmp_buf: frame, rbx, rsp, rbp, rsi, rdi, r12-r15, rip, mxcsr, xmm6-15
+  DEF("_setjmp", [](u64* j, u64 frame) -> i32 { Context c; capture(&c); static const int R[8] = {3, 4, 5, 6, 7, 12, 13, 14}; j[0] = frame; for (int i = 0; i < 8; i++) j[1 + i] = c.gpr[R[i]]; j[9] = c.gpr[15]; j[10] = c.rip; memcpy(j + 12, c.xmm[6], 160); return 0; });
+  DEF("longjmp", [](u64* j, i32 v) { Context c; capture(&c); static const int R[8] = {3, 4, 5, 6, 7, 12, 13, 14}; for (int i = 0; i < 8; i++) c.gpr[R[i]] = j[1 + i]; c.gpr[15] = j[9]; c.rip = j[10]; memcpy(c.xmm[6], j + 12, 160); c.gpr[0] = v ? (u32)v : 1; go(&c); });
   DEF("RaiseException", seh_raise); DEF("RtlCaptureContext", [](Context* c) { Context t; capture(&t); memcpy(c, &t, sizeof t); });
   DEF("RtlLookupFunctionEntry", [](u64 ip, u64* base, u64) -> u64 { u64 b = 0; const Fn* f = lookup(ip, b); if (f) *base = b; return (u64)f; });
   DEF("RtlVirtualUnwind", [](u32 t, u64 base, u64 ip, u64 f, Context* c, void** data, u64* est, u64) -> u64 { if (!base || !f) return 0; return seh_unwind(t, base, ip, (void*)f, c, data, est); });

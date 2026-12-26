@@ -1,6 +1,7 @@
 // Handles, waiting, locks, threads, thread-local slots, timers.
 #include <cmath>
 #include "win.h"
+#include <pthread.h>
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -225,7 +226,7 @@ void reg_sync() {
     auto* v = new std::vector<u32>; { std::lock_guard<std::mutex> l(g_thm); for (auto& x : g_threads) v->push_back(x.first); } Obj* o = obj_new(O_OTHER); o->data = v; o->drop = [](Obj* o) { delete (std::vector<u32>*)o->data; }; return h_new(o); });
   static auto next = [](u64 h, u32* e, bool first) -> u32 { Held o(h, O_OTHER); if (!o) return 0; auto& v = *(std::vector<u32>*)o->data; if (first) o->count = 0; if (o->count >= (int)v.size()) { os_err(E_NOMORE); return 0; } e[1] = 0; e[2] = v[o->count++]; e[3] = 4242; e[4] = 8; e[5] = e[6] = 0; return 1; };
   DEF("Thread32First", [](u64 h, u32* e) -> u32 { return next(h, e, true); }); DEF("Thread32Next", [](u64 h, u32* e) -> u32 { return next(h, e, false); });
-  DEF("ExitThread", [](u32) { fatal("ExitThread is not supported"); }); DEF("FreeLibraryAndExitThread", [](u64, u32) { fatal("FreeLibraryAndExitThread is not supported"); });
+  DEF("ExitThread", [](u32 code) { WThread* t = wself(); if (!t->fn) fatal("ExitThread on the main thread"); finish(t, code); obj_unref(t->obj); pthread_exit(nullptr); }); DEF("FreeLibraryAndExitThread", [](u64, u32) { fatal("FreeLibraryAndExitThread is not supported"); });
 
   DEF("CreateTimerQueue", []() -> u64 { return h_new(obj_new(O_OTHER)); });
   DEF("CreateTimerQueueTimer", [](u64* out, u64, u64 cb, u64 arg, u32 due, u32 period, u32) -> u32 { startTimers(); Tq* t = new Tq{}; t->cb = cb; t->arg = arg; t->period = period; t->due = os_nanos() + (u64)due * 1000000 + 1; std::lock_guard<std::mutex> l(g_qm); g_tq.push_back(t); *out = (u64)t; g_qc.notify_all(); return 1; });

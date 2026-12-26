@@ -10,6 +10,10 @@
 #endif
 Config cfg;
 static std::recursive_mutex g_logm;
+static FILE* g_copy;
+bool rlog_copy(const std::string& path) {
+  rename(path.c_str(), (path + ".old").c_str()); g_copy = fopen(path.c_str(), "w"); return g_copy != nullptr;
+}
 void rlog(const char* f, ...) {
   std::lock_guard<std::recursive_mutex> l(g_logm);
   va_list a;
@@ -17,6 +21,7 @@ void rlog(const char* f, ...) {
   va_start(a, f); __android_log_vprint(ANDROID_LOG_INFO, "rf4s", f, a); va_end(a);
 #endif
   va_start(a, f); vfprintf(stderr, f, a); va_end(a); fputc('\n', stderr); fflush(stderr);
+  if (g_copy) { va_start(a, f); vfprintf(g_copy, f, a); va_end(a); fputc('\n', g_copy); fflush(g_copy); }
 }
 static Recomp* R;
 static const u8* g_code;

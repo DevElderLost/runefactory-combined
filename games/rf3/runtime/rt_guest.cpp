@@ -58,6 +58,7 @@ static void reg_mods() {
   DEF("LoadLibraryW", [](const wc* w) { return load(w); }); DEF("LoadLibraryExW", [](const wc* w, u64, u32) { return load(w); }); DEF("LoadLibraryA", [](const char* w) { return load(to16(w)); }); DEF("LoadLibraryExA", [](const char* w, u64, u32) { return load(to16(w)); }); DEF("FreeLibrary", [](u64) -> u32 { return 1; });
   DEF("GetModuleHandleW", [](const wc* w) -> u64 { return w ? modOf(w) : EXE; }); DEF("GetModuleHandleA", [](const char* w) -> u64 { return w ? modOf(to16(w)) : EXE; });
   DEF("GetModuleHandleExW", [](u32 f, const wc* w, u64* o) -> u32 { if (f & 4) { const Module* m = mod_at((u64)w); *o = m ? B + m->rva : 0; return m != nullptr; } *o = w ? modOf(w) : EXE; return *o != 0; });
+  DEF("GetModuleHandleExA", [](u32 f, const char* w, u64* o) -> u32 { if (f & 4) { const Module* m = mod_at((u64)w); *o = m ? B + m->rva : 0; return m != nullptr; } *o = w ? modOf(to16(w)) : EXE; return *o != 0; });
   DEF("GetProcAddress", proc); DEF("GetModuleFileNameW", modName); DEF("GetModuleFileNameA", [](u64 m, char* o, u32 n) -> u32 { wc b[600]; modName(m, b, 600); std::string s = to8(b); if (n <= s.size()) { os_err(E_SMALL); return n; } strcpy(o, s.c_str()); return (u32)s.size(); });
 }
 void reg_seh(); void reg_crt(); void reg_user(); void reg_audio(); void reg_d3d(); void reg_drive(); extern std::function<void(u32)> thread_hook;
@@ -76,7 +77,7 @@ bool guest_start(const std::string& dir) {
   }
   { int h = os_open((dir + "/Rune Factory 3 Special.exe").c_str(), true, false, false, false, false); if (h >= 0) { os_pread(h, (void*)EXE, 4096, 0); os_close(h); } }
   g_rec.image = {}; g_rec.code = {}; g_peb = (u8*)os_vm(nullptr, 65536, true, 4); *(u64*)(g_peb + 0x10) = EXE; *(u64*)(g_peb + 0x20) = (u64)g_peb + 0x1000;
-  extern u64* (*tls_place)(); tls_place = [] { return (u64*)(gself()->teb + 0x1480); }; thunk_reserve((u32)g_rec.imports.size()); reg_sync(); reg_file(); reg_misc(); reg_user(); reg_audio(); reg_d3d(); if (cfg.dxvk) { extern void reg_vulkan(); reg_vulkan(); } reg_drive(); reg_seh(); reg_crt(); reg_mods();
+  extern u64* (*tls_place)(); tls_place = [] { return (u64*)(gself()->teb + 0x1480); }; thunk_reserve((u32)g_rec.imports.size()); reg_sync(); reg_file(); reg_misc(); reg_user(); reg_audio(); reg_d3d(); if (cfg.dxvk) { extern void reg_vulkan(); reg_vulkan(); } reg_drive(); reg_seh(); reg_crt(); if (cfg.dxvk) reg_dxvk(); reg_mods();
   int miss = 0; for (size_t i = 0; i < g_rec.imports.size(); i++) {  // thunk cells are numbered like the imports, so these come first
     auto& m = g_rec.imports[i]; auto it = shims().find(m.name[0] == '#' ? m.dll + "!" + m.name : m.name); if (it == shims().end()) { std::string n = m.dll + "!" + m.name; rlog("not written: %s", n.c_str()); miss++; thunk_set((u32)i, n, [n](Ctx*) { fatal("missing function %s", n.c_str()); }); } else thunk_set((u32)i, m.name, it->second);
   }

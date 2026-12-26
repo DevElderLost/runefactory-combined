@@ -103,6 +103,7 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int c, char** v) 
   if (!log.empty()) { std::string old = log + ".old"; rename(log.c_str(), old.c_str()); if (!freopen(log.c_str(), "w", stderr)) __android_log_print(ANDROID_LOG_WARN, "rf4s", "no log file"); }
   for (int s : {SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE}) { struct sigaction a{}; a.sa_sigaction = onSignal; a.sa_flags = SA_SIGINFO | SA_ONSTACK; sigaction(s, &a, &g_old[s]); }
   cfg.gameDir = opt(c, v, "game"); cfg.saveDir = opt(c, v, "save"); cfg.nintendoLayout = opt(c, v, "layout") == "nintendo"; cfg.trace = opt(c, v, "trace") == "1";
+  if (!log.empty() && !rlog_copy(cfg.gameDir + "/log_rf4.txt")) rlog("log copy in the game folder cannot be written");
   g_es = true;
   double t = now();
   std::string err;

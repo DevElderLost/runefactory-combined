@@ -72,5 +72,8 @@ wc wupper(wc c); wc wlower(wc c);
 // guest path -> host path. Game files sit under G:\game\, everything the game writes under S:
 std::string host_path(const std::u16string& p); std::u16string full_path(const std::u16string& p);
 extern const wc* const EXE_PATH;
+u16 ctype1(wc c);
+int guest_format(char* o, size_t n, const char* f, u64* va);    // printf over a guest va_list
+void reg_dxvk();
 void reg_sync(); void reg_file(); void reg_misc();
 void* w_alloc(size_t n); void w_free(void* p);                   // HeapAlloc's allocator, also LocalAlloc and CoTaskMem

@@ -18,6 +18,7 @@ struct Config {
 extern Config cfg;
 
 void rlog(const char* fmt, ...);
+bool rlog_copy(const std::string& path);  // every later line is also written to this file
 [[noreturn]] void fatal(const char* fmt, ...);
 
 // guest-visible memory

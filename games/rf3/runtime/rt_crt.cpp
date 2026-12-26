@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <mutex>
 // printf over a guest va_list (8 byte slots)
-static int fmt(char* o, size_t n, const char* f, u64* va) {
+int guest_format(char* o, size_t n, const char* f, u64* va) {
   std::string s;
   for (; *f; f++) {
     if (*f != '%') { s += *f; continue; } std::string sp = "%"; f++; int ll = 0; bool h = false;
@@ -28,7 +28,7 @@ void reg_crt() {
   DEF("strnlen", [](const char* s, u64 n) -> u64 { return strnlen(s, n); }); DEF("strncmp", [](const char* a, const char* b, u64 n) -> i32 { return strncmp(a, b, n); });
   DEF("strcat_s", [](char* d, u64 n, const char* s) -> i32 { size_t a = strlen(d), b = strlen(s); if (a + b >= n) { if (n) d[0] = 0; return 34; } memcpy(d + a, s, b + 1); return 0; });
   DEF("strncpy_s", [](char* d, u64 n, const char* s, u64 c) -> i32 { size_t l = strnlen(s, c); if (l >= n) { if (c == ~0ull && n) { memcpy(d, s, n - 1); d[n - 1] = 0; return 80; } if (n) d[0] = 0; return 34; } memcpy(d, s, l); d[l] = 0; return 0; });
-  DEF("__stdio_common_vsprintf", [](u64, char* o, u64 n, const char* f, u64, u64* va) -> i32 { int r = fmt(o, n, f, va); return o && (u64)r >= n ? -1 : r; }); DEF("__stdio_common_vsprintf_s", [](u64, char* o, u64 n, const char* f, u64, u64* va) -> i32 { int r = fmt(o, n, f, va); if ((u64)r >= n) { if (n) o[0] = 0; return -1; } return r; });
+  DEF("__stdio_common_vsprintf", [](u64, char* o, u64 n, const char* f, u64, u64* va) -> i32 { int r = guest_format(o, n, f, va); return o && (u64)r >= n ? -1 : r; }); DEF("__stdio_common_vsprintf_s", [](u64, char* o, u64 n, const char* f, u64, u64* va) -> i32 { int r = guest_format(o, n, f, va); if ((u64)r >= n) { if (n) o[0] = 0; return -1; } return r; });
   DEF("_initterm", [](u64* a, u64* b) { for (; a < b; a++) if (*a) guest_call(*a); }); DEF("_initterm_e", [](u64* a, u64* b) -> i32 { for (; a < b; a++) if (*a) if (i32 r = (i32)guest_call(*a)) return r; return 0; });
   for (const char* n : {"_configure_narrow_argv", "_initialize_narrow_environment", "_initialize_onexit_table", "_register_onexit_function", "_execute_onexit_table", "_crt_atexit", "_cexit", "_seh_filter_dll", "__std_type_info_destroy_list", "_Mtx_destroy_in_situ"}) DEF(n, []() -> i32 { return 0; });
   for (const char* n : {"terminate", "__std_terminate", "_invalid_parameter_noinfo_noreturn", "?_Throw_C_error@std@@YAXH@Z", "?_Xlength_error@std@@YAXPEBD@Z"}) shims()[n] = [n](Ctx*) { fatal("the game stopped itself (%s)", n); };

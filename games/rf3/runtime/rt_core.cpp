@@ -8,10 +8,15 @@
 #include <mutex>
 Config cfg;
 static std::recursive_mutex g_logm;
+static FILE* g_copy;
+bool rlog_copy(const std::string& path) {
+  rename(path.c_str(), (path + ".old").c_str()); g_copy = fopen(path.c_str(), "w"); return g_copy != nullptr;
+}
 void rlog(const char* f, ...) {
   std::lock_guard<std::recursive_mutex> l(g_logm);
   static const auto t0 = std::chrono::steady_clock::now(); static const bool ts = getenv("STAMP"); if (ts) fprintf(stderr, "[%6.1f] ", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
   va_list a; va_start(a, f); vfprintf(stderr, f, a); va_end(a); fputc('\n', stderr); fflush(stderr);
+  if (g_copy) { if (ts) fprintf(g_copy, "[%6.1f] ", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count()); va_start(a, f); vfprintf(g_copy, f, a); va_end(a); fputc('\n', g_copy); fflush(g_copy); }
 }
 void fatal(const char* f, ...) {
   va_list a; va_start(a, f); char b[2048]; vsnprintf(b, sizeof b, f, a); va_end(a);
