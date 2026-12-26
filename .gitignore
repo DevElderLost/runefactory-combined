@@ -1,0 +1,9 @@
+build/
+dist/
+third_party/sdl2-src/
+# jangan pernah commit file game atau save
+*.exe
+*.dll
+*.mbundle
+*.sav
+*.webm
