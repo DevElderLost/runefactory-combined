@@ -41,6 +41,12 @@ u64 thunk_named(const std::string& n) {
   if (s == shims().end()) return g_named[n] = thunk_new(n, [n](Ctx*) { fatal("missing function %s", n.c_str()); });
   return g_named[n] = thunk_new(n, s->second);
 }
+static thread_local Entry* t_last[16]; static thread_local u32 t_nlast; static thread_local bool t_inside;
+std::string rt_recent() {
+  std::string s = t_inside ? " (still inside the first)" : "";
+  for (u32 i = 0; i < 16 && i < t_nlast; i++) s += " " + t_last[(t_nlast - 1 - i) & 15]->name;
+  return s;
+}
 static thread_local u64 t_ret; u64 rt_caller() { return t_ret; }
 void cheat_hook(Ctx* c, u32 id);
 extern "C" void rt_hostcall(Ctx* c, u32 i) {
@@ -48,6 +54,8 @@ extern "C" void rt_hostcall(Ctx* c, u32 i) {
   t_ret = *(u64*)c->gpr[4];
   Entry& e = *g_e[i];
   if (cfg.count) e.n++; else if (cfg.trace && e.n++ < 3) rlog("call %s(%llx, %llx, %llx, %llx)", e.name.c_str(), c->gpr[1], c->gpr[2], c->gpr[8], c->gpr[9]);
+  t_last[t_nlast++ & 15] = &e; t_inside = true;
   e.fn(c);
+  t_inside = false;
 }
 void thunk_stats() { std::vector<std::pair<u32, std::string>> v; for (u32 i = 0; i < g_n; i++) if (g_e[i] && g_e[i]->n) v.push_back({g_e[i]->n, g_e[i]->name}); std::sort(v.rbegin(), v.rend()); std::string s; for (size_t i = 0; i < v.size() && i < 40; i++) s += " " + v[i].second + ":" + std::to_string(v[i].first); rlog("calls%s", s.c_str()); }

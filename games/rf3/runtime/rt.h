@@ -28,6 +28,7 @@ u64 thunk_new(const std::string& label, Shim s);
 void thunk_reserve(u32 n); void thunk_set(u32 i, const std::string& label, Shim s);
 extern "C" void rt_hostcall(Ctx* c, u32 index);
 u64 guest_call(u64 va, std::initializer_list<u64> args = {});
+std::string rt_recent();  // the last shims this thread called, newest first
 u64 rt_caller();  // guest address the running shim was called from
 // host layer
 u64 host_thunk(u32 index);

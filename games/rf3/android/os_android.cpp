@@ -152,11 +152,30 @@ static bool repair(ucontext_t* u) {
   }
   busy.clear(); return done;
 }
+// Which mapping an address is in, and whether it may be read
+static std::string where(u64 a, bool* readable = nullptr) {
+  if (readable) *readable = false;
+  if (a - (u64)g_codeAt < g_codeLen) { if (readable) *readable = true; char b[96]; snprintf(b, sizeof b, "translated code +%llx of %zx, stubs end %llx", (unsigned long long)(a - (u64)g_codeAt), g_codeLen, (unsigned long long)g_rec.stubEnd); return b; }
+  FILE* f = fopen("/proc/self/maps", "r"); if (!f) return "?"; char line[700]; std::string r = "not mapped";
+  while (fgets(line, sizeof line, f)) {
+    unsigned long long from, to, off; char perm[8], path[512] = "";
+    if (sscanf(line, "%llx-%llx %7s %llx %*s %*s %511s", &from, &to, perm, &off, path) < 4 || a < from || a >= to) continue;
+    if (readable) *readable = perm[0] == 'r'; char b[640]; snprintf(b, sizeof b, "%s+%llx %s", *path ? path : "(anonymous)", (unsigned long long)(a - from) + off, perm); r = b; break;
+  }
+  fclose(f); return r;
+}
+static void report(u64 pc, u64 lr) {
+  bool ok; std::string p = where(pc, &ok); rlog("pc is in %s", p.c_str());
+  if (ok && !(pc & 3) && (pc & 4095) >= 8 && (pc & 4095) <= 4088) { const u32* w = (const u32*)pc; rlog("code around pc: %08x %08x [%08x] %08x", w[-2], w[-1], w[0], w[1]); }
+  rlog("lr is in %s", where(lr).c_str());
+  rlog("last shims:%s", rt_recent().c_str());
+}
 static void onCrash(int s, siginfo_t* i, void* u) {
   if (s == SIGBUS && i->si_code == BUS_ADRALN) { int e = errno; bool k = repair((ucontext_t*)u); errno = e; if (k) return; }
   static std::atomic<int> once{0}; if (once++ == 0) {
     auto& m = ((ucontext_t*)u)->uc_mcontext; u32 g = guest_of(m.pc); rlog("CRASH signal %d code %d address %p instruction %08x pc %llx lr %llx guest %s", s, i->si_code, i->si_addr, g ? *(u32*)m.pc : 0, (unsigned long long)m.pc, (unsigned long long)m.regs[30], g ? name(g).c_str() : "no");
-    if (g) { std::string r; for (int k = 0; k < 31; k++) { char b[40]; snprintf(b, 40, " x%d=%llx", k, (unsigned long long)m.regs[k]); r += b; } rlog("%s", r.c_str()); }
+    report(m.pc, m.regs[30]);
+    { std::string r; for (int k = 0; k < 31; k++) { char b[40]; snprintf(b, 40, " x%d=%llx", k, (unsigned long long)m.regs[k]); r += b; } rlog("%s", r.c_str()); }
     if (t_me) { const u64* sp = (const u64*)(g ? m.regs[4] : t_me->c.gpr[4]); std::string r; int n = 0; if ((u64)sp >= t_me->stack) for (; (u64)sp + 8 <= t_me->stackEnd && n < 16; sp++) if (mod_at(*sp) && guest_code(*sp)) { r += " " + name((u32)(*sp - Recomp::BASE)); n++; } rlog("guest stack%s", r.c_str()); }
   }
   sigaction(s, &g_old[s], nullptr);  // run it again so that Android writes its own report
