@@ -216,14 +216,39 @@ void reg_vulkan() {
     if (props) for (u32 i = 0; i < *count; i++) if (!strcmp((char*)props + 260 * i, "VK_KHR_android_surface")) strcpy((char*)props + 260 * i, "VK_KHR_win32_surface");
     c->gpr[0] = (u32)r;
   });
+  // Windows lets several swap chains be made for one window. Android does not allow a second surface, so the same one is shared
+  // and counted. A new swap chain retires the one that still sits on the surface.
+  struct Surf { u64 instance, window, handle; int refs; u64 chain; };
+  static std::vector<Surf> surfs;
+  static std::mutex surfm;
+  raw("vkDestroySurfaceKHR", [](Ctx* c) {
+    u64 h = getArg<u64>(c, 1);
+    std::lock_guard<std::mutex> l(surfm);
+    for (size_t i = 0; i < surfs.size(); i++) if (surfs[i].handle == h) {
+      if (--surfs[i].refs > 0) return;
+      surfs.erase(surfs.begin() + i);
+      break;
+    }
+    forward(c, "vkDestroySurfaceKHR");
+  });
+  raw("vkDestroySwapchainKHR", [](Ctx* c) {
+    u64 h = getArg<u64>(c, 1);
+    { std::lock_guard<std::mutex> l(surfm); for (auto& s : surfs) if (s.chain == h) s.chain = 0; }
+    forward(c, "vkDestroySwapchainKHR");
+  });
   raw("vkCreateWin32SurfaceKHR", [](Ctx* c) {
     void* f = hostFn("vkCreateAndroidSurfaceKHR");
     u64 win = host_wait_window();
     u32 gen = host_window_generation();
     if (!f || !win) { rlog("vulkan: no surface (function %p, window %llx)", f, (unsigned long long)win); c->gpr[0] = (u32)VK_ERROR_INIT; return; }
     struct { u32 sType; u32 pad; u64 pNext; u32 flags; u32 pad2; u64 window; } ci = {1000008000u, 0, 0, 0, 0, win};  // VkAndroidSurfaceCreateInfoKHR
-    int32_t r = (int32_t)((u64(*)(u64, u64, u64, u64))f)(getArg<u64>(c, 0), (u64)&ci, getArg<u64>(c, 2), getArg<u64>(c, 3));
-    if (r == 0) g_surfaceGen = gen;
+    std::lock_guard<std::mutex> l(surfm);
+    u64 instance = getArg<u64>(c, 0); u64* out = getArg<u64*>(c, 3);
+    for (auto& s : surfs) if (s.instance == instance && s.window == win) {
+      s.refs++; *out = s.handle; g_surfaceGen = gen; rlog("vulkan: surface shared (%d users)", s.refs); c->gpr[0] = 0; return;
+    }
+    int32_t r = (int32_t)((u64(*)(u64, u64, u64, u64))f)(instance, (u64)&ci, getArg<u64>(c, 2), getArg<u64>(c, 3));
+    if (r == 0) { g_surfaceGen = gen; surfs.push_back({instance, win, *out, 1, 0}); }
     logFailure("vkCreateAndroidSurfaceKHR", r);
     c->gpr[0] = (u32)r;
   });
@@ -255,8 +280,18 @@ void reg_vulkan() {
     });
   raw("vkCreateSwapchainKHR", [](Ctx* c) {
     host_wait_window();
-    forward(c, "vkCreateSwapchainKHR");
-    logFailure("vkCreateSwapchainKHR", (int32_t)c->gpr[0]);
+    void* f = hostFn("vkCreateSwapchainKHR");
+    if (!f) { c->gpr[0] = (u32)VK_ERROR_INIT; return; }
+    u8 ci[104]; memcpy(ci, getArg<const u8*>(c, 1), sizeof ci);  // VkSwapchainCreateInfoKHR: surface at 24, oldSwapchain at 96
+    u64 surface, old; memcpy(&surface, ci + 24, 8); memcpy(&old, ci + 96, 8);
+    u64* out = getArg<u64*>(c, 3);
+    std::lock_guard<std::mutex> l(surfm);
+    Surf* s = nullptr; for (auto& x : surfs) if (x.handle == surface) s = &x;
+    if (s && !old && s->chain) { memcpy(ci + 96, &s->chain, 8); rlog("vulkan: the earlier swap chain on this surface is retired"); }
+    int32_t r = (int32_t)((u64(*)(u64, u64, u64, u64))f)(getArg<u64>(c, 0), (u64)ci, getArg<u64>(c, 2), (u64)out);
+    if (s) s->chain = r == 0 ? *out : 0;
+    c->gpr[0] = (u32)r;
+    logFailure("vkCreateSwapchainKHR", r);
   });
   raw("vkGetPhysicalDeviceWin32PresentationSupportKHR", [](Ctx* c) { c->gpr[0] = 1; });
   // floating point arguments arrive in XMM registers on Windows

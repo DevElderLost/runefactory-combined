@@ -227,6 +227,17 @@ static void ehTargets(const std::vector<uint8_t>& im, const Module& m, std::vect
   for (u32 i = 0; i < m.npdata; i++) {
     u32 b = rdv<u32>(im, m.pdata + 12 * i), e = rdv<u32>(im, m.pdata + 12 * i + 4), u = rdv<u32>(im, m.pdata + 12 * i + 8); if (!b || u & 1 || u >= m.size) continue;
     uint8_t v = im[m.rva + u]; if (!(v >> 3 & 3)) continue; u32 q = u + 4 + 2 * ((im[m.rva + u + 2] + 1) & ~1), d = q + 4, n = R(d);
+    // GCC: the handler data is the LSDA itself: ff, type table encoding [+ offset], 01, length, {start, length, landing pad, action}
+    if (im[m.rva + d] == 0xFF && m.rva + d + 16 < im.size()) {
+      size_t p = m.rva + d + 1;
+      auto uleb = [&] { u64 v = 0; for (int s = 0; s < 35 && p < im.size(); s += 7) { uint8_t c = im[p++]; v |= (u64)(c & 127) << s; if (!(c & 128)) break; } return v; };
+      if (im[p++] != 0xFF) uleb();
+      if (p < im.size() && im[p++] == 1) {
+        u64 len = uleb(); size_t end = p + len; std::vector<u32> pads; bool good = len < 0x10000 && end <= im.size();
+        while (good && p < end) { u64 s = uleb(), l = uleb(), lp = uleb(); uleb(); good = p <= end && s + l <= e - b && lp < e - b; if (good && lp) pads.push_back((u32)(b + lp)); }
+        if (good) { for (u32 r : pads) put(r); continue; }
+      }
+    }
     bool scope = n > 0 && n < 2000; for (u32 k = 0; scope && k < n; k++) { u32 s = R(d + 4 + 16 * k), t = R(d + 8 + 16 * k), j = R(d + 16 + 16 * k); scope = s >= b && s <= t && t <= e && (!j || (j >= b - 0x10000 && j < e + 0x10000)); }
     if (scope) { for (u32 k = 0; k < n; k++) { put(R(d + 12 + 16 * k)); put(R(d + 16 + 16 * k)); } continue; }
     if (n < 0x1000 || n >= m.size || done[(u64)n << 32 | b]++) continue; u32 f = n, mg = R(f);

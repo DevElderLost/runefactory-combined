@@ -67,7 +67,7 @@ bool guest_start(const std::string& dir) {
   if (cfg.dxvk) { f.push_back(dir + "/dxvk/d3d11.dll"); f.push_back(dir + "/dxvk/dxgi.dll"); }
   u64 t0 = os_nanos(); if (!g_rec.load(f, err)) { rlog("%s", err.c_str()); return false; } extern int host_tso(); g_rec.tsoLevel = host_tso(); extern bool host_lse(); g_rec.lse = host_lse(); g_rec.fast = !getenv("NOFAST"); extern bool host_poll(); g_rec.poll = host_poll();
   extern void cheat_hooks(Recomp&); extern void cheat_module(const std::string&, u64); cheat_hooks(g_rec); for (auto& m : g_rec.mods) cheat_module(m.name, B + m.rva);
-  extern bool host_cache(u64 key, u8*& code, u32* table); extern void host_cache_save(u64 key, const std::vector<u32>& code, const u32* table, size_t used); static const u64 VERSION = 9;  // raise when the translator or the thunk layout changes
+  extern bool host_cache(u64 key, u8*& code, u32* table); extern void host_cache_save(u64 key, const std::vector<u32>& code, const u32* table, size_t used); static const u64 VERSION = 10;  // raise when the translator or the thunk layout changes
   u64 key = 0xcbf29ce484222325ull ^ VERSION ^ (u64)g_rec.tsoLevel << 8 ^ (u64)g_rec.lse << 16; for (size_t i = 0; i + 8 <= g_rec.image.size(); i += 8) { key = (key ^ *(u64*)&g_rec.image[i]) * 0x100000001b3ull; key ^= key >> 29; }
   u8* im = (u8*)host_image(B, Recomp::SPAN); memcpy(im, g_rec.image.data(), std::min<size_t>(g_rec.image.size(), Recomp::THUNKS)); g_table = (u32*)host_table((size_t)Recomp::SPAN * 4);
   if (host_cache(key, g_code, g_table)) rlog("translated code from an earlier start, ready in %.1f s", (os_nanos() - t0) / 1e9);
