@@ -78,6 +78,7 @@ u64 g_hostcallAddr = (u64)and_hostcall, g_trapAddr = (u64)and_trap;
 void host_enter(Ctx* c, u64 code) { Host* h = (Host*)t_me->host; enterGuest(h); ((void (*)(Ctx*, u64))(c->codeBase + g_rec.enterOff))(c, code); leaveGuest(h); }
 [[noreturn]] void host_resume(Ctx* c, u64 code, u64 sp, u64 lr, Seg*) { enterGuest((Host*)t_me->host); ((void (*)(Ctx*, u64, u64, u64))(c->codeBase + g_rec.resumeOff))(c, code, sp, lr); __builtin_unreachable(); }
 bool host_poll() { return false; }
+bool host_lse() { return getauxval(AT_HWCAP) & (1ul << 8); }  // HWCAP_ATOMICS (ARMv8.1)
 int host_tso() { unsigned long a = getauxval(AT_HWCAP); return a & (1ul << 26) ? 3 : a & (1ul << 15) ? 2 : 1; }  // ILRCPC (ARMv8.4) and LRCPC (ARMv8.3 and the Snapdragon 8xx since 2018)
 
 // ---- memory

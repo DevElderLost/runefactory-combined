@@ -143,9 +143,13 @@ static void trapCode(Asm& A) {
 }
 // The most used system calls, answered without leaving translated code. False: no short cut. Positions in slow go on to the real function.
 // Layouts: thread block +0x48 id, +0x68 last error, +0x1480 slots; critical section {state, owner, depth}; reader/writer lock {state, waiters} (win_sync.cpp)
-static bool fastCall(Asm& A, const std::string& n, std::vector<size_t>& slow, int wake, size_t hostStub) {
+static bool fastCall(Asm& A, const std::string& n, std::vector<size_t>& slow, int wake, size_t hostStub, bool lse) {
   auto L = [&](int t, int b, u32 off) { A.lsu(2, 0, 1, t, b, off); }; auto S = [&](int t, int b, u32 off) { A.lsu(2, 0, 0, t, b, off); }; auto teb = [&](int t) { A.lsu(3, 0, 1, t, CX, 0x180); };
-  auto done = [&] { A.addsubi(1, 0, 0, RSP, RSP, 8); A.w(RET_); }; auto cas = [&](u32 op, int s, int t) { A.w(op | s << 16 | 1 << 5 | t); }; const u32 CASA = 0x88E07C00, CASAL = 0x88E0FC00;
+  auto done = [&] { A.addsubi(1, 0, 0, RSP, RSP, 8); A.w(RET_); }; auto cas = [&](u32 op, int s, int t) {  // word at [x1]: s = expected, gets the old value; t = new value
+    if (lse) { A.w(op | s << 16 | 1 << 5 | t); return; }
+    size_t top = A.pos(); A.ldxr(2, T0, 1); A.addsub(0, 1, 1, 31, T0, s); size_t out = A.bc(1);  // ARMv8.0: no CAS instruction
+    A.stxr(2, T1, t, 1); A.patch(A.cbz(0, 1, T1), top); A.here(out); A.mov(0, s, T0);
+  }; const u32 CASA = 0x88E07C00, CASAL = 0x88E0FC00;
   if (n == "TlsGetValue" || n == "FlsGetValue") { A.addsubi(0, 1, 1, 31, 1, 1088); slow.push_back(A.bc(2)); teb(T0); A.mov(0, S0, 1); S(31, T0, 0x68); A.addsubi(1, 0, 0, T0, T0, 1, 1); A.addsubi(1, 0, 0, T0, T0, 0x480); A.lsr_(3, 0, 1, 0, T0, S0, 1); done(); return true; }
   if (n == "GetCurrentThreadId") { teb(T0); L(0, T0, 0x48); done(); return true; } if (n == "GetLastError") { teb(T0); L(0, T0, 0x68); done(); return true; } if (n == "SetLastError") { teb(T0); S(1, T0, 0x68); done(); return true; }
   if (n == "EnterCriticalSection") {
@@ -188,7 +192,7 @@ static void emitStubs(Asm& A, Recomp& R) {
   A.stpx(IB, CB, CX, 0x190, 1); A.lsu(3, 0, 1, TB, CX, 0x1A0); loadAll(A); A.w(0xD61F0000u | T0 << 5);
   int wake = -1; for (size_t i = 0; i < R.imports.size(); i++) if (R.imports[i].name == "SrwWake") wake = (int)i;
   for (u32 i = 0; i < Recomp::NTHUNK; i++) {
-    R.map.push_back({Recomp::THUNKS + 16 * i, u32(A.pos() * 4)}); std::vector<size_t> slow; if (R.fast && i < R.imports.size()) fastCall(A, R.imports[i].name, slow, wake, hostStub);
+    R.map.push_back({Recomp::THUNKS + 16 * i, u32(A.pos() * 4)}); std::vector<size_t> slow; if (R.fast && i < R.imports.size()) fastCall(A, R.imports[i].name, slow, wake, hostStub, R.lse);
     for (size_t s : slow) A.here(s); A.movi(0, T1, i); A.patch(A.b(), hostStub);
   }
 }

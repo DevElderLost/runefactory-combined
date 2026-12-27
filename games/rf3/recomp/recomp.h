@@ -41,7 +41,7 @@ struct Recomp {
   std::vector<uint32_t> relocs, missRva;
   std::vector<size_t> relocEnd;  // per module end position in relocs
   uint32_t enterOff = 0, resumeOff = 0, stubEnd = 0;  // stubs sit below stubEnd
-  int tsoLevel = 3; bool fast = true, poll = false;
+  int tsoLevel = 3; bool fast = true, poll = false, lse = false;
   Stats st;
   bool load(const std::vector<std::string>& paths, std::string& err);
   void translate();  // all modules, in parallel
