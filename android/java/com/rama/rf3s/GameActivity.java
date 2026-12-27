@@ -71,13 +71,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0xff000000);
-        // Ukuran layar: res960.txt = tinggi 544, wide.txt = bentuk layar HP, tanpa keduanya = 1920x1080.
-        boolean low = new File(set.game(), "res960.txt").exists(), wide = new File(set.game(), "wide.txt").exists(), dxvk = new File(set.game(), "dxvk.txt").exists();
-        android.graphics.Point real = new android.graphics.Point();
-        getWindowManager().getDefaultDisplay().getRealSize(real);
+        // Ukuran layar: res960.txt = 960x544, tanpa itu = 1920x1080. Selalu 16:9.
+        boolean low = new File(set.game(), "res960.txt").exists(), dxvk = new File(set.game(), "dxvk.txt").exists();
         final int gh = low ? 544 : 1080;
-        final int gw = wide ? (gh * Math.max(real.x, real.y) / Math.min(real.x, real.y)) & ~1 : low ? 960 : 1920;
-        final boolean boxed = !wide && (low || dxvk);  // jaga rasio agar gambar tidak melar
+        final int gw = low ? 960 : 1920;
+        final boolean boxed = low || dxvk;  // jaga rasio agar gambar tidak melar
         nativeScreen(gw, gh);
         screen = new SurfaceView(this) {
             @Override protected void onMeasure(int ws, int hs) {
@@ -87,7 +85,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 setMeasuredDimension(w, h);
             }
         };
-        if (low || wide || dxvk) screen.getHolder().setFixedSize(gw, gh);
+        if (low || dxvk) screen.getHolder().setFixedSize(gw, gh);
         screen.setFocusable(true); screen.setFocusableInTouchMode(true); screen.setDefaultFocusHighlightEnabled(false);
         screen.getHolder().addCallback(this);
         root.addView(screen, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));

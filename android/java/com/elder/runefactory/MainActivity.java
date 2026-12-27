@@ -28,7 +28,7 @@ public class MainActivity extends Activity {
   private EditText path;
   private TextView info, out;
   private Button play, options, env;
-  private Switch dxvk, low, wide;
+  private Switch dxvk, low;
   private boolean syncing;
   private String gameDir;  // folder yang berisi exe, atau null
   private String game;     // "rf3", "rf4" atau null
@@ -63,7 +63,6 @@ public class MainActivity extends Activity {
     root.addView(dxvk);
     env = button(root, "Environment DXVK / Turnip", () -> { if (gameDir != null) EnvDialog.show(this, gameDir); });
     low = flag(root, "Resolusi render rendah 544p (mati = default)", "res960.txt");
-    wide = flag(root, "Layar penuh / wide (mati = 16:9, hanya RF3)", "wide.txt");
     play = button(root, "Jalankan game", () -> open(true));
     options = button(root, "Pengaturan, cheat & save game", () -> open(false));
     button(root, "Lihat log", this::showLog);
@@ -137,10 +136,8 @@ public class MainActivity extends Activity {
     env.setEnabled(rf3);
     syncing = true;
     low.setChecked(game != null && new File(gameDir, "res960.txt").exists());
-    wide.setChecked(rf3 && new File(gameDir, "wide.txt").exists());
     syncing = false;
     low.setEnabled(game != null);
-    wide.setEnabled(rf3);
     getPreferences(MODE_PRIVATE).edit().putString("dir", dir).apply();
   }
 

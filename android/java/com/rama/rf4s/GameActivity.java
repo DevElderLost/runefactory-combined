@@ -71,6 +71,8 @@ public final class GameActivity extends SDLActivity implements InputManager.Inpu
             android.graphics.Point real = new android.graphics.Point();
             getWindowManager().getDefaultDisplay().getRealSize(real);
             mSurface.getHolder().setFixedSize((544 * Math.max(real.x, real.y) / Math.min(real.x, real.y)) & ~1, 544);
+            // Tanpa ini SurfaceView mengecil jadi seukuran buffer di pojok kiri atas, bukan diskalakan ke layar.
+            mSurface.setLayoutParams(new android.widget.RelativeLayout.LayoutParams(-1, -1));
         }
         pad = new TouchPad(this, this);
         pad.setNintendo(set.layout().equals("nintendo"));
