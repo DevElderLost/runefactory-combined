@@ -1,4 +1,5 @@
 // PE loading, code discovery, flag analysis and whole-program emission.
+#include <set>
 #include "recomp.h"
 #include "emit.h"
 #include <algorithm>
@@ -315,6 +316,11 @@ void Recomp::translateModule(size_t mk, std::vector<u32>& code, std::vector<std:
     }
   };
   Insn x, tmp;
+  // GCC (DXVK) often loads a switch table's address long before the jump. Remember every address taken outside the code.
+  std::set<u32> tables;
+  std::vector<std::pair<u32, u32>> fresh;  // {table, the lea that takes it}
+  auto fnOf = [&](u32 v) -> int { auto it = std::upper_bound(fn.begin(), fn.end(), v, [](u32 a, const Fn& f) { return a < f.b; }); return it != fn.begin() && v < (it - 1)->e ? (int)(it - fn.begin()) - 1 : -1; };
+  for (;;) {
   while (!work.empty()) {
     u32 r = work.back();
     work.pop_back();
@@ -332,6 +338,7 @@ void Recomp::translateModule(size_t mk, std::vector<u32>& code, std::vector<std:
         if (o.type == ZYDIS_OPERAND_TYPE_MEMORY && o.mem.base == ZYDIS_REGISTER_RIP && x.i.mnemonic == ZYDIS_MNEMONIC_LEA) {
           u64 t = (u64)(int64_t)(nx + o.mem.disp.value);
           if (inText(t) && decode(&image[t], 15, tmp)) add(t);
+          else if (!inText(t) && !(t & 3) && t >= MM.rva && t + 4 <= (u64)MM.rva + MM.size && tables.insert((u32)t).second) fresh.push_back({(u32)t, r});
         }
         if (o.type == ZYDIS_OPERAND_TYPE_IMMEDIATE && o.imm.is_relative) add((u64)(int64_t)(nx + o.imm.value.s));
       }
@@ -339,6 +346,27 @@ void Recomp::translateModule(size_t mk, std::vector<u32>& code, std::vector<std:
       if (isTerm(x)) break;
       r = nx;
     }
+  }
+  for (auto [t, lea] : fresh) {  // entries are relative to the table and lead back into code
+    int f = fnOf(lea);
+    if (f < 0) continue;
+    size_t i = f, j = f;  // unwind info may split one function into adjacent ranges
+    while (i > 0 && fn[i - 1].e == fn[i].b) i--;
+    while (j + 1 < fn.size() && fn[j + 1].b == fn[j].e) j++;
+    auto next = tables.upper_bound(t);
+    u64 end = std::min<u64>(next == tables.end() ? ~0u : *next, (u64)MM.rva + MM.size);
+    std::vector<u32> got;
+    bool own = false;
+    for (u32 q = t; q + 4 <= end && got.size() < 1024; q += 4) {
+      u32 e = t + rdv<u32>(image, q);
+      if (!inText(e) || fnOf(e) < 0 || !decode(&image[e], 15, tmp)) break;
+      own |= e >= fn[i].b && e < fn[j].e;
+      got.push_back(e);
+    }
+    if (own && got.size() >= 3) for (u32 e : got) add(e);
+  }
+  fresh.clear();
+  if (work.empty()) break;
   }
   std::sort(order.begin(), order.end());
   const size_t n = order.size();
